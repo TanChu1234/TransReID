@@ -23,7 +23,9 @@ def extract_feature(model, img, transform, device):
     cam_label = torch.tensor([0], device=device)
     with torch.no_grad():
         feat = model(img, cam_label=cam_label)
-    return feat.cpu().numpy()
+    result = feat.cpu().numpy()
+    del img, cam_label, feat
+    return result
 
 
 def extract_features_batch(model, imgs, transform, device):
@@ -45,8 +47,8 @@ def extract_features_batch(model, imgs, transform, device):
     
     batch = torch.stack([transform(img) for img in imgs]).to(device)
     cam_labels = torch.zeros(len(imgs), dtype=torch.long, device=device)
-    
     with torch.no_grad():
         feats = model(batch, cam_label=cam_labels)
-    
-    return feats.cpu().numpy()
+    result = feats.cpu().numpy()
+    del batch, cam_labels, feats
+    return result

@@ -156,13 +156,15 @@ class Map:
                 if isinstance(p, (tuple, list)):
                     pid, u, v = p
                     face_name = "Unknown"
+                    z_w = z_world
                 else:
                     pid = p["id"]
                     u = p["u"]
                     v = p["v"]
                     face_name = p.get("face_name", "Unknown")
+                    z_w = p.get("z_world", z_world)  # per-point override
 
-                wx, wy, wz = calib.pixel_to_world(u, v, z_world)
+                wx, wy, wz = calib.pixel_to_world(u, v, z_w)
                 mu, mv = self.world_to_map(cam_id, wx, wy)
 
                 self.projected.append({

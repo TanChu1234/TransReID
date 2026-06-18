@@ -20,6 +20,38 @@ CONFIRM_FRAMES = 2        # Frames before assigning new ID
 MAX_MISS_FRAMES = int(os.getenv("MCT_MAX_MISS_FRAMES", "45"))
 BLUR_THRESHOLD = 100.0
 
+# Grid thresholds — khớp với view_mct.py
+_AREA_T1    = float(os.getenv("MCT_AREA_T1",    "4800"))
+_AREA_T2    = float(os.getenv("MCT_AREA_T2",   "10000"))
+_AREA_T3    = float(os.getenv("MCT_AREA_T3",   "20000"))
+_ASPECT_T1  = float(os.getenv("MCT_ASPECT_T1",   "1.0"))
+_ASPECT_T2  = float(os.getenv("MCT_ASPECT_T2",   "1.85"))
+
+_GRID_NAMES = [
+    ["HEAD",  "MID",   "MID"  ],   # area ≤ T1  (xs)
+    ["MID",   "MID",   "UPPER"],   # T1 < area ≤ T2  (sm)
+    ["MID",   "UPPER", "UPPER"],   # T2 < area ≤ T3  (md)
+    ["UPPER", "UPPER", "FULL" ],   # area > T3  (lg)
+]
+
+def _z_tag(x1: int, y1: int, x2: int, y2: int,
+           classify_fn=None, classify_name_fn=None) -> str:
+    """Label class + z_world + area/aspect. Vd: 'FULL/-613 (25000/1.8)'."""
+    area   = (x2 - x1) * (y2 - y1)
+    aspect = (y2 - y1) / max(x2 - x1, 1)
+
+    if classify_name_fn is not None:
+        cls = classify_name_fn(area, aspect)
+    else:
+        a = 0 if area   <= _AREA_T1 else (1 if area   <= _AREA_T2 else (2 if area   <= _AREA_T3 else 3))
+        r = 0 if aspect <= _ASPECT_T1 else (1 if aspect <= _ASPECT_T2 else 2)
+        cls = _GRID_NAMES[a][r]
+
+    suffix = f" ({area}/{aspect:.1f})"
+    if classify_fn is None:
+        return f"{cls}{suffix}"
+    return f"{cls}/{classify_fn(area, aspect):.0f}{suffix}"
+
 # Log YOLO detection summary every N seconds per camera
 _YOLO_LOG_INTERVAL = 5   # seconds
 
@@ -79,6 +111,10 @@ class FrameProcessor:
         # Current face resources (updated atomically via lock)
         self.face_index = None
         self.face_id_to_name = {}
+
+        # Injected from view_mct.py để hiển thị z_world live trên bbox
+        self.classify_z_fn    = None
+        self.classify_name_fn = None
 
     def set_face_resources(self, face_index, face_id_to_name):
         """Update face index and name mapping (called after reload)."""
@@ -265,9 +301,10 @@ class FrameProcessor:
             for box, feat, blur_score in zip(person_boxes, feats, blur_scores):
                 detections.append({
                     'box': box,
-                    'feat': feat.reshape(1, -1),
+                    'feat': feat.reshape(1, -1).copy(),  # .copy() tách khỏi feats matrix
                     'is_sharp': blur_score > BLUR_THRESHOLD,
                 })
+            del feats  # giải phóng toàn bộ feature matrix ngay sau khi dùng xong
 
         return detections
 
@@ -280,6 +317,7 @@ class FrameProcessor:
 
         frames = [frame for _, frame in camera_items]
         yolo_results_batch = self._run_yolo_batch(batch_id, frames)
+        del frames  # không cần giữ list này nữa
 
         processed_frames = {}
         for (cam_idx, frame), yolo_results in zip(camera_items, yolo_results_batch):
@@ -289,13 +327,13 @@ class FrameProcessor:
             _cam_name = self.stream_to_cam_id.get(cam_idx, f"cam{cam_idx}")
             face_results_raw = self._run_face_recognition(frame, _cam_name) if person_boxes else []
             face_results = self._filter_faces_by_person_boxes(face_results_raw, person_boxes)
-            # HUD dùng số SCRFD detect (trước filter) để dễ debug
             self._log_face_pipeline(cam_idx, person_count, face_results_raw, face_results)
             detections = self._extract_detections(frame, yolo_results)
             processed_frames[cam_idx] = self._process_camera_frame_with_results(
                 cam_idx, frame, face_results, detections
             )
 
+        del yolo_results_batch  # giải phóng GPU tensors YOLO ngay sau khi xử lý xong
         return processed_frames
 
     def process_camera_frame(self, cam_idx, frame):
@@ -467,8 +505,8 @@ class FrameProcessor:
             data_logger.info(f"({cam_id_str}, {track.display_id}, {mnv_info}, {bbox_center})")
             
             color = (0, 255, 0)
-            label = f"ID:{track.display_id} ({track.current_sim_score:.2f})"
-            
+            label = f"ID:{track.display_id} [{_z_tag(x1,y1,x2,y2,self.classify_z_fn,self.classify_name_fn)}]"
+
             if matched_face_name:
                 label = f"{matched_face_name} | {label}"
                 color = (0, 255, 255)
@@ -476,7 +514,7 @@ class FrameProcessor:
             elif known_face_name:
                 label = f"{known_face_name} | {label}"
                 color = (0, 200, 0)
-            
+
             cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
             cv2.putText(frame, label, (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
         
@@ -527,7 +565,7 @@ class FrameProcessor:
                 
                 known_face_name = self.reid_index.get_face_name(found_person_id)
                 
-                label = f"ID:{found_person_id} ({sim_score:.2f})"
+                label = f"ID:{found_person_id} [{_z_tag(x1,y1,x2,y2,self.classify_z_fn,self.classify_name_fn)}]"
                 if matched_face_name:
                     label = f"{matched_face_name} | {label}"
                     color = (0, 255, 255)
@@ -535,7 +573,7 @@ class FrameProcessor:
                 elif known_face_name:
                     label = f"{known_face_name} | {label}"
                     color = (0, 200, 0)
-                
+
                 cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
                 cv2.putText(frame, label, (x1, y1-10),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
@@ -587,12 +625,12 @@ class FrameProcessor:
                     
                     x1, y1, x2, y2 = box
                     color = (0, 0, 255)
-                    label = f"ID:{new_id} (New)"
+                    label = f"ID:{new_id} (New) [{_z_tag(x1,y1,x2,y2,self.classify_z_fn,self.classify_name_fn)}]"
 
                     bbox_center = ((x1 + x2) // 2, (y1 + y2) // 2)
                     mnv_info = matched_face_name if matched_face_name else "Unknown"
                     data_logger.info(f"({cam_id_str}, {new_id}, {mnv_info}, {bbox_center})")
-                    
+
                     if matched_face_name:
                         label = f"{matched_face_name} | {label}"
                         color = (0, 255, 255)
@@ -612,16 +650,16 @@ class FrameProcessor:
                     
                     x1, y1, x2, y2 = box
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
-                    cv2.putText(frame, f"Identifying... {best_track.count}/{CONFIRM_FRAMES}", (x1, y1-10),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
+                    cv2.putText(frame, f"Identifying... {best_track.count}/{CONFIRM_FRAMES} [{_z_tag(x1,y1,x2,y2,self.classify_z_fn,self.classify_name_fn)}]",
+                                (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
             else:
                 new_track = PendingTrack(box, feat)
                 current_pending.append(new_track)
-                
+
                 x1, y1, x2, y2 = box
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
-                cv2.putText(frame, f"Identifying... 1/{CONFIRM_FRAMES}", (x1, y1-10),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
+                cv2.putText(frame, f"Identifying... 1/{CONFIRM_FRAMES} [{_z_tag(x1,y1,x2,y2,self.classify_z_fn,self.classify_name_fn)}]",
+                            (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
             
             self.pending_tracks[cam_idx] = current_pending
 
