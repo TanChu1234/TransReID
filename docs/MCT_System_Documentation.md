@@ -580,7 +580,7 @@ Camera Frame (pixel)
         │
         ▼
    World (mm) → Map (pixel trên bản đồ)
-   (sử dụng mm_per_pixel_x = 23.8, mm_per_pixel_y = 23.3)
+
 ```
 
 ### 8.4. Point Merging

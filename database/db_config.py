@@ -61,8 +61,8 @@ class FloorConfig:
     name: str           # e.g., "3F", "7F"
     floor_num: int      # Numeric: 3, 7
     map_img_path: Optional[str] = None
-    mm_per_pixel_x: float = 23.8
-    mm_per_pixel_y: float = 23.3
+    mm_per_pixel_x: float = 14.44
+    mm_per_pixel_y: float = 14.44
     cameras: List[CameraConfig] = field(default_factory=list)
     rois: List[dict] = field(default_factory=list)
 

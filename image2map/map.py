@@ -1,10 +1,14 @@
 
 import cv2
 import numpy as np
-import matplotlib.pyplot as plt
 import yaml
 from camera_calibration import CameraCalibration
 from typing import Dict, List, Tuple, Optional
+
+try:
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None
 
 
 class Map:
@@ -354,6 +358,8 @@ class Map:
     def save_and_show(self, image:np.ndarray, path: str):
         
         cv2.imwrite(path, image)
+        if plt is None:
+            raise RuntimeError("matplotlib is required for save_and_show()")
         
         plt.figure(figsize=(12, 10))
         plt.imshow(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))

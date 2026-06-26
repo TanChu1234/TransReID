@@ -21,9 +21,9 @@ class Const:
 
     # Detection / recognition tuning
     # Lower detector confidence helps SCRFD keep smaller or partially visible faces.
-    confidence_thresh = 0.5
+    confidence_thresh = 0.4
     # Slightly lower similarity threshold improves recall, but still keeps some separation.
-    similarity_thresh = 0.4
+    similarity_thresh = 0.35
     # 0 means "no explicit cap" in SCRFD.detect().
     max_num = 0
     # Standalone app only: process every 2nd frame to improve recall without maxing the CPU.

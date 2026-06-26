@@ -2,7 +2,7 @@ from map import Map
 import cv2
 
 
-mapper = Map(map_image_path="layout.png", mm_per_pixel_x=23.8, mm_per_pixel_y=23.3)
+mapper = Map(map_image_path="layout.png", mm_per_pixel_x=14.44, mm_per_pixel_y=14.44)
 
 
 mapper.add_camera(camera_id="cam1",

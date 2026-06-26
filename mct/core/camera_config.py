@@ -61,8 +61,8 @@ def initialize_maps(map_dir="image2map"):
         try:
             mapper = Map(
                 map_image_path=map_img_path,
-                mm_per_pixel_x=23.8,
-                mm_per_pixel_y=23.3
+                mm_per_pixel_x=14.44,
+                mm_per_pixel_y=14.44
             )
             mappers[floor_num] = mapper
             print(f"✅ Map Floor {floor_num} initialized successfully")
